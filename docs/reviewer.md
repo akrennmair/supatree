@@ -46,6 +46,7 @@ Every 30 seconds the watcher polls each watched repository's pull request list. 
   - **REQUEST_CHANGES** when something does;
   - **COMMENT** instead of approving when the pull request's checks are failing.
 - **Confirms.** It asks GitHub what was actually posted. A run that posted nothing counts as a failed attempt. It is retried after 10, 20, 40… minutes, and after `max_attempts` the reviewer gives up and sends a notification.
+  - The exception is a run whose agent could not log in to its model. No attempt is counted, because every run would fail the same way. Instead no review starts for 15 minutes, and one notification says reviews are paused. It tries again after that, and resumes once a run logs in.
 - **Re-reviews.** GitHub removes a reviewer from the request list when their review lands, and **Re-request review** puts them back. That is the whole trigger. A re-review moves the tree to the new heads and resumes the agent's earlier session, so it remembers what it said. It checks each point it raised before, and approves once everything it marked as blocking is fixed.
 - **Cleans up.** A tree is removed once all its pull requests have merged or closed, or after `tree_ttl` (7 days) with nothing waiting.
 
@@ -173,6 +174,7 @@ There is nothing else to set up: the watcher that `supatree start` launches runs
 - **Reviews are posted in your name.** Without `approve: false` an approval it posts is *your* approval, and counts as one wherever branch protection asks for yours. Set `approve: false` and a `signature`, so your colleagues can tell its reviews from yours and approving stays your decision.
 - **It takes every request for your review**, `group_window` (5 minutes) after it arrives, including ones you meant to do yourself. It never posts on your own pull requests.
 - **One watcher does both.** The watcher `supatree start` launches runs the reviewer next to everything else it does for your sessions — notifications, agent launches, PM nudges. While the reviewer is enabled it does not exit when your last session closes: it keeps reviewing, and serves the next session you open. To have it reviewing before you have started supatree at all, start `supatree watch` at login (a launchd agent, or a cron entry: a second watcher exits quietly while one is running).
+- **Use a long-lived Claude token.** A headless run cannot always refresh the login your interactive sessions use; when it expires, reviews pause (see Confirms). Run `claude setup-token` and start the watcher with `CLAUDE_CODE_OAUTH_TOKEN` set: headless runs inherit the watcher's environment.
 - **Reviews run in the background**, not in tabs. A review runs as the tree's agent `reviewer`, headless; the tree's tab (`supatree open rv-…`) is its `main` agent, which the reviewer never uses. Follow one review with `supatree reviewer watch <tree>`, and all of them with `supatree reviewer log -f` and `supatree reviewer status`. Once a run has ended, `supatree open <tree> --agent=reviewer` resumes its session, to ask it about its review; while a run is going that is refused, and a run does not start while that tab is open. They count towards your `max_running_agents`.
 - **Requests from before you switched it on** are all taken up, a few at a time. Set `since` to skip the old ones, and `ignore_authors` for bots.
 - Your own review trees (`supatree review`) are never touched; the reviewer only refreshes, runs in and removes the `rv-…` trees it made.
@@ -304,11 +306,11 @@ supatree ls                          # the reviewer's trees are listed under Rev
 supatree ps                          # running review agents
 ```
 
-- **The watcher's log** goes to stderr under `--headless`, otherwise to `~/.local/state/supatree/logs/watch.log`, whose reviewer lines `supatree reviewer log` picks out. It records every tree created, run started and finished, every verdict confirmed, every failure, and a summary whenever it changes.
+- **The watcher's log** goes to stderr under `--headless`, otherwise to `~/.local/state/supatree/logs/watch.log`, whose reviewer lines `supatree reviewer log` picks out, with the further lines of a message that has several. It records every tree created, run started and finished, every verdict confirmed, every failure, and a summary whenever it changes.
 - **Run transcripts:** `~/.local/state/supatree/trees/<tree>/logs/reviewer-<time>.jsonl`, the agent's full stream. `supatree reviewer watch <tree>` renders the latest one, following it while the run lasts (`--raw` for the stream as it is).
 - **Notifications** go through `notify_command`:
   - `review_posted` is board tier: recorded, not pushed.
-  - `review_failed` is desktop tier: pushed. It means the reviewer gave up on a pull request and a person should look.
+  - `review_failed` is desktop tier: pushed. It means the reviewer gave up on a pull request, or paused because its agent could not log in, and a person should look.
 - **Giving up and retrying:** a pull request the reviewer gave up on is retried as soon as it changes, i.e. a push or a re-request. `reviewer forget` retries it at once.
 - **Stopping:** stop the watcher (SIGTERM). Running reviews are stopped with it and picked up again on the next start.
 - **Upgrading:** replace the `supatree` binary. A running watcher restarts itself onto the new binary within two rounds. A review in flight at that moment finishes, but its result is only confirmed indirectly: GitHub no longer lists the request once the review has posted.

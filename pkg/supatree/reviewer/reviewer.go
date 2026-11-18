@@ -34,6 +34,11 @@ type Reviewer struct {
 	related map[string][][]string
 	wg      sync.WaitGroup
 	summary string // the last summary logged
+
+	// A run that could not log in pauses new runs until loginPausedUntil;
+	// loginDown says the outage was reported and no run has logged in since.
+	loginPausedUntil time.Time
+	loginDown        bool
 }
 
 // Wait blocks until every run this Reviewer started has finished.
@@ -81,6 +86,9 @@ func (r *Reviewer) Round(ctx context.Context, cfg *supatree.Config, cache *githu
 	}); err != nil {
 		r.logf("reviewer: state: %v", err)
 		return
+	}
+	if r.loginPaused(time.Now()) {
+		actions = withoutRuns(actions)
 	}
 	for _, a := range actions {
 		if ctx.Err() != nil {
@@ -445,7 +453,15 @@ func (r *Reviewer) run(ctx context.Context, cfg *supatree.Config, s Settings, sn
 			Text: fmt.Sprintf("@%s %s %s#%d", s.Login, verdictText(rev.State), p.Repo, p.Number),
 		})
 	}
+	noLogin := loginFailed(res.Log)
+	if !noLogin {
+		r.loginWorked()
+	}
 	if len(missing) > 0 {
+		if noLogin {
+			r.pauseForLogin(missing, a.Tree, res.Log)
+			return
+		}
 		why := fmt.Errorf("the run ended without a review posted (exit %d, timed out: %v, log %s)", res.ExitCode, res.TimedOut, res.Log)
 		r.failed(s, missing, a.Tree, why)
 	}
