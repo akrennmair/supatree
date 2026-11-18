@@ -112,3 +112,29 @@ func TestIsReviewerLine(t *testing.T) {
 		}
 	}
 }
+
+// A reviewer message with a newline in it keeps its later lines; another
+// entry's do not come along.
+func TestReviewerLinesKeepContinuations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "watch.log")
+	log := "[t0] reviewer: o/web#8: create review tree: no member of this stack is o/web\n" +
+		"stack s's local checkout has o/web, but trees are built from its origin\n" +
+		"[t1] round failed: x\n" +
+		"and its second line\n" +
+		"[t2] reviewer: nothing waiting\n"
+	if err := os.WriteFile(path, []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := reviewerLines(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"[t0] reviewer: o/web#8: create review tree: no member of this stack is o/web",
+		"stack s's local checkout has o/web, but trees are built from its origin",
+		"[t2] reviewer: nothing waiting",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("reviewerLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

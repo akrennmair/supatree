@@ -66,6 +66,23 @@ func isReviewerLine(line string) bool {
 	return ok && (strings.HasPrefix(msg, "reviewer: ") || strings.HasSuffix(msg, "staying up for the reviewer"))
 }
 
+// reviewerFilter picks the reviewer's entries out of the watcher's log. An
+// entry is a timestamped line plus any lines after it without one: a message
+// with a newline in it — an error that goes on to say what to do — is written
+// as several lines, and the rest belong to the entry that started them.
+type reviewerFilter struct{ in bool }
+
+func (f *reviewerFilter) keep(line string) bool {
+	if isEntryStart(line) {
+		f.in = isReviewerLine(line)
+	}
+	return f.in
+}
+
+func isEntryStart(line string) bool {
+	return strings.HasPrefix(line, "[") && strings.Contains(line, "] ")
+}
+
 func reviewerLines(path string) ([]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -73,21 +90,23 @@ func reviewerLines(path string) ([]string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var out []string
+	var filter reviewerFilter
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
-		if isReviewerLine(sc.Text()) {
+		if filter.keep(sc.Text()) {
 			out = append(out, sc.Text())
 		}
 	}
 	return out, sc.Err()
 }
 
-// followReviewerLog prints reviewer lines as the watcher appends them,
+// followReviewerLog prints reviewer entries as the watcher appends them,
 // starting at the log's current end.
 func followReviewerLog(ctx context.Context, path string, out io.Writer) error {
+	var filter reviewerFilter
 	return tailLines(ctx, path, false, func(l string) {
-		if isReviewerLine(l) {
+		if filter.keep(l) {
 			_, _ = fmt.Fprintln(out, l)
 		}
 	}, nil)
