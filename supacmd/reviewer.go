@@ -73,7 +73,7 @@ var reviewerStatusCmd = &cobra.Command{
 			case !ps.GaveUpAt.IsZero():
 				note = "gave up: " + ps.LastErr
 			case ps.Attempts > 0:
-				note = fmt.Sprintf("%d failed attempt(s): %s", ps.Attempts, ps.LastErr)
+				note = fmt.Sprintf("no review after %d of %d attempt(s): %s", ps.Attempts, s.MaxAttempts, ps.LastErr)
 			case !ps.WaitingSince.IsZero():
 				note = "waiting since " + ps.WaitingSince.Local().Format(time.DateTime)
 			}

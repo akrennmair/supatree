@@ -426,8 +426,18 @@ func (r *Reviewer) run(ctx context.Context, cfg *supatree.Config, s Settings, sn
 			posted[k] = rev
 		}
 	}
+	noLogin := loginFailed(res.Log)
+	end := ""
+	if len(missing) > 0 && !noLogin {
+		end = runEnd(res)
+	}
 	now := time.Now()
 	_ = MutateState(func(st *State) error {
+		for _, k := range missing {
+			if end != "" {
+				st.pr(k).LastRunEnd = end
+			}
+		}
 		ts := st.Trees[a.Tree]
 		if ts == nil {
 			ts = &TreeState{CreatedAt: started}
@@ -441,6 +451,7 @@ func (r *Reviewer) run(ctx context.Context, cfg *supatree.Config, s Settings, sn
 				ps.ReviewedHead = rev.CommitID
 			}
 			ps.WaitingSince, ps.Attempts, ps.LastErr, ps.GaveUpAt = time.Time{}, 0, "", time.Time{}
+			ps.LastRunEnd = ""
 		}
 		return nil
 	})
@@ -453,7 +464,6 @@ func (r *Reviewer) run(ctx context.Context, cfg *supatree.Config, s Settings, sn
 			Text: fmt.Sprintf("@%s %s %s#%d", s.Login, verdictText(rev.State), p.Repo, p.Number),
 		})
 	}
-	noLogin := loginFailed(res.Log)
 	if !noLogin {
 		r.loginWorked()
 	}
@@ -462,8 +472,7 @@ func (r *Reviewer) run(ctx context.Context, cfg *supatree.Config, s Settings, sn
 			r.pauseForLogin(missing, a.Tree, res.Log)
 			return
 		}
-		why := fmt.Errorf("the run ended without a review posted (exit %d, timed out: %v, log %s)", res.ExitCode, res.TimedOut, res.Log)
-		r.failed(s, missing, a.Tree, why)
+		r.failed(s, missing, a.Tree, missingReviews(sortedKeys(posted), missing, end, res))
 	}
 }
 

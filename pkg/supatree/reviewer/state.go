@@ -39,6 +39,9 @@ type PRState struct {
 	// request changes after it.
 	GaveUpAt time.Time `json:"gave_up_at,omitzero"`
 	LastErr  string    `json:"last_err,omitempty"`
+	// LastRunEnd is why the last run that left this pull request without a
+	// review ended (runEnd), for the next run's brief; "" once one is posted.
+	LastRunEnd string `json:"last_run_end,omitempty"`
 	// Grouping says why the pull request is in the tree it is in.
 	Grouping string `json:"grouping,omitempty"`
 	Tree     string `json:"tree,omitempty"`

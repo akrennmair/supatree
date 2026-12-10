@@ -12,6 +12,9 @@ type briefPR struct {
 	Alias    string
 	URL      string
 	LastHead string // the head the reviewer last reviewed; "" for a first review
+	// LastRunEnd is why the last run for this pull request ended without a
+	// review (runEnd); "" when none did.
+	LastRunEnd string
 }
 
 // Brief is what the reviewer's agent is told to do in one run. Every word
@@ -31,6 +34,9 @@ func Brief(login string, approve bool, toReview, context []briefPR, g Guidance) 
 		} else {
 			fmt.Fprintf(&b, "- %s: %s (re-review: you last reviewed %s — `git -C repos/%s diff %s..HEAD` is what changed since)\n",
 				p.Alias, p.URL, short(p.LastHead), p.Alias, p.LastHead)
+		}
+		if p.LastRunEnd != "" {
+			fmt.Fprintf(&b, "  An earlier run ended without a review of it posted: %s. Post this one.\n", p.LastRunEnd)
 		}
 	}
 	if len(context) > 0 {
@@ -54,6 +60,7 @@ func Brief(login string, approve bool, toReview, context []briefPR, g Guidance) 
 ` + verdict + `   - REQUEST_CHANGES when something blocks, with each blocking finding as an inline comment.
    - Never APPROVE while the pull request's checks are failing (` + "`gh pr checks <url>`" + `): post COMMENT, naming the failing checks, unless something else blocks.
    Say in the review body which findings block and which do not.
+   Never leave a review unposted to wait for checks. If they are still running, wait for them in the foreground (` + "`gh pr checks <url> --watch`" + `), or post now and say in the body which checks were pending. Do not wait in a background task: the run ends with your turn, anything still running then is stopped, and nothing comes back to you.
 6. If ` + "`review_post`" + ` refuses because the author has pushed, call ` + "`review_refresh`" + `, re-check what you found against the new head, and post then.
 7. Do not commit, push, open pull requests or message anyone. When the reviews are posted, you are done.
 
@@ -86,6 +93,7 @@ func briefFor(inst *supatree.Instance, login string, approve bool, keys []string
 		if want[k] {
 			if ps := st.PRs[k]; ps != nil {
 				bp.LastHead = ps.ReviewedHead
+				bp.LastRunEnd = ps.LastRunEnd
 			}
 			toReview = append(toReview, bp)
 		} else {
